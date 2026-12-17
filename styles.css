@@ -12,21 +12,29 @@
 	background: var(--background-secondary);
 	border-bottom: 1px solid var(--background-modifier-border);
 	user-select: none;
-	position: sticky;
-	top: 0;
+	position: relative;
 	z-index: var(--layer-popover, 100);
 	flex-shrink: 0;
 }
 
-/* BUG FIX: Ensure editor content is pushed below the ribbon, not hidden under it.
-   The ribbon is inserted as the first child of .markdown-source-view's contentEl.
-   This ensures the sibling content container does not overlap. */
-.arcadia-ribbon + .cm-editor,
-.arcadia-ribbon + .markdown-preview-view,
-.arcadia-ribbon ~ .cm-editor,
-.arcadia-ribbon ~ .markdown-preview-view {
-	flex: 1;
+/* The ribbon is the first child of the note's content area, above the editing or reading view.
+   Obsidian gives those views the full height, so without this the note overflowed by the
+   ribbon's height and the content area could scroll. Once it scrolled, the note's bottom was cut
+   off, and editor panels that stick to the top (such as the Aloud read-aloud player) were drawn
+   over the ribbon's tabs. Stacking the ribbon and the view in a column keeps the view below it. */
+.view-content.arcadia-ribbon-host {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.view-content.arcadia-ribbon-host > .markdown-source-view,
+.view-content.arcadia-ribbon-host > .markdown-reading-view {
+	/* A zero basis lets the view take the space left under the ribbon, even where Obsidian
+	   sets the reading view's height to 100% inline */
+	flex: 1 1 0;
 	min-height: 0;
+	height: auto;
 }
 
 /* ============================================================================

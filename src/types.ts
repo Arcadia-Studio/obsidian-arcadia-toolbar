@@ -186,32 +186,26 @@ export const AI_PROVIDERS: Record<string, {
 }> = {
 	openai: {
 		name: 'OpenAI',
-		models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo'],
+		models: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna'],
 		endpoint: 'https://api.openai.com/v1/chat/completions',
 		format: 'openai',
 	},
 	anthropic: {
 		name: 'Anthropic (Claude)',
-		models: ['claude-sonnet-4-20250514', 'claude-haiku-4-5-20251001'],
+		models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
 		endpoint: 'https://api.anthropic.com/v1/messages',
 		format: 'anthropic',
 	},
 	google: {
 		name: 'Google (Gemini)',
-		models: ['gemini-2.0-flash', 'gemini-1.5-pro'],
+		models: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-3.5-flash-lite'],
 		endpoint: 'https://generativelanguage.googleapis.com/v1beta/models',
 		format: 'google',
 	},
 	xai: {
 		name: 'xAI (Grok)',
-		models: ['grok-2', 'grok-2-mini'],
+		models: ['grok-4.7'],
 		endpoint: 'https://api.x.ai/v1/chat/completions',
-		format: 'openai',
-	},
-	copilot: {
-		name: 'Microsoft Copilot',
-		models: ['gpt-4o', 'gpt-4o-mini'],
-		endpoint: 'https://api.openai.com/v1/chat/completions',
 		format: 'openai',
 	},
 };

@@ -685,32 +685,26 @@ var TABLE_TEMPLATES = [
 var AI_PROVIDERS = {
   openai: {
     name: "OpenAI",
-    models: ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo"],
+    models: ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6-luna"],
     endpoint: "https://api.openai.com/v1/chat/completions",
     format: "openai"
   },
   anthropic: {
     name: "Anthropic (Claude)",
-    models: ["claude-sonnet-4-20250514", "claude-haiku-4-5-20251001"],
+    models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
     endpoint: "https://api.anthropic.com/v1/messages",
     format: "anthropic"
   },
   google: {
     name: "Google (Gemini)",
-    models: ["gemini-2.0-flash", "gemini-1.5-pro"],
+    models: ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.5-flash-lite"],
     endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
     format: "google"
   },
   xai: {
     name: "xAI (Grok)",
-    models: ["grok-2", "grok-2-mini"],
+    models: ["grok-4.7"],
     endpoint: "https://api.x.ai/v1/chat/completions",
-    format: "openai"
-  },
-  copilot: {
-    name: "Microsoft Copilot",
-    models: ["gpt-4o", "gpt-4o-mini"],
-    endpoint: "https://api.openai.com/v1/chat/completions",
     format: "openai"
   }
 };
@@ -2425,7 +2419,9 @@ function openSymbolsDropdown(plugin, anchor, ctx) {
 
 // src/features/ai-integration.ts
 var import_obsidian12 = require("obsidian");
+var MAX_OUTPUT_TOKENS = 16e3;
 async function callAI(plugin, prompt) {
+  var _a, _b, _c, _d, _e, _f, _g;
   const provider = AI_PROVIDERS[plugin.settings.aiProvider];
   if (!provider || !plugin.settings.aiApiKey) {
     throw new Error("AI not configured. Set your API key in Arcadia Toolbar settings.");
@@ -2442,11 +2438,15 @@ async function callAI(plugin, prompt) {
       body: JSON.stringify({
         model,
         messages: [{ role: "user", content: prompt }],
-        max_tokens: 4096
+        // OpenAI's current models take max_completion_tokens; xAI still documents max_tokens
+        ...plugin.settings.aiProvider === "openai" ? { max_completion_tokens: MAX_OUTPUT_TOKENS } : { max_tokens: MAX_OUTPUT_TOKENS }
       })
     });
     const data = resp.json;
-    return data.choices[0].message.content;
+    const message = (_b = (_a = data.choices) == null ? void 0 : _a[0]) == null ? void 0 : _b.message;
+    if (message == null ? void 0 : message.content)
+      return message.content;
+    throw new Error((message == null ? void 0 : message.refusal) ? `The AI declined: ${message.refusal}` : "The AI returned no text.");
   }
   if (provider.format === "anthropic") {
     const resp = await (0, import_obsidian12.requestUrl)({
@@ -2459,12 +2459,17 @@ async function callAI(plugin, prompt) {
       },
       body: JSON.stringify({
         model,
-        max_tokens: 4096,
+        max_tokens: MAX_OUTPUT_TOKENS,
         messages: [{ role: "user", content: prompt }]
       })
     });
     const data = resp.json;
-    return data.content[0].text;
+    if (data.stop_reason === "refusal")
+      throw new Error("Claude declined this request.");
+    const text = ((_c = data.content) != null ? _c : []).filter((block) => block.type === "text" && typeof block.text === "string").map((block) => block.text).join("");
+    if (!text)
+      throw new Error("Claude returned no text.");
+    return text;
   }
   if (provider.format === "google") {
     const resp = await (0, import_obsidian12.requestUrl)({
@@ -2479,7 +2484,10 @@ async function callAI(plugin, prompt) {
       })
     });
     const data = resp.json;
-    return data.candidates[0].content.parts[0].text;
+    const text = ((_g = (_f = (_e = (_d = data.candidates) == null ? void 0 : _d[0]) == null ? void 0 : _e.content) == null ? void 0 : _f.parts) != null ? _g : []).filter((part) => !part.thought && typeof part.text === "string").map((part) => part.text).join("");
+    if (!text)
+      throw new Error("Gemini returned no text.");
+    return text;
   }
   throw new Error(`Unknown AI provider format: ${String(provider.format)}`);
 }
@@ -4144,8 +4152,11 @@ function openScriptureDropdown(plugin, anchor, ctx) {
 }
 
 // src/ribbon/ribbon.ts
+var RIBBON_HOST_CLASS = "arcadia-ribbon-host";
 function removeToolbar(plugin) {
+  var _a;
   if (plugin.toolbarEl) {
+    (_a = plugin.toolbarEl.parentElement) == null ? void 0 : _a.removeClass(RIBBON_HOST_CLASS);
     plugin.toolbarEl.remove();
     plugin.toolbarEl = null;
   }
@@ -4276,7 +4287,9 @@ function updateToolbar(plugin) {
       }
     }
   }
+  view.contentEl.addClass(RIBBON_HOST_CLASS);
   view.contentEl.insertBefore(plugin.toolbarEl, view.contentEl.firstChild);
+  view.contentEl.scrollTop = 0;
 }
 
 // src/features/scripture-hover.ts
@@ -4808,6 +4821,13 @@ var ArcadiaToolbarPlugin = class extends import_obsidian23.Plugin {
     }
     if (this.settings.activeTab === "draw") {
       this.settings.activeTab = "canvas";
+    }
+    if (this.settings.aiProvider === "copilot") {
+      this.settings.aiProvider = "openai";
+    }
+    const aiProvider = AI_PROVIDERS[this.settings.aiProvider];
+    if (aiProvider && !aiProvider.models.includes(this.settings.aiModel)) {
+      this.settings.aiModel = aiProvider.models[0];
     }
   }
   async saveSettings() {

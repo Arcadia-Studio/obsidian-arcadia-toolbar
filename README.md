@@ -62,7 +62,7 @@ The ribbon hides its editing tabs in reading view and shows a short notice inste
 | Hover bible translation | Translation used for Bible text popups (KJV, ASV, BBE, DARBY, WEB, YLT) |
 | Default commentary | Public domain commentary source for hover popups (Barnes, Matthew Henry, Gill, Clarke, JFB, Cambridge) |
 | Default dictionary | Bible dictionary source for hover popups |
-| AI provider | OpenAI, Anthropic, Google, xAI, or Microsoft Copilot |
+| AI provider | OpenAI, Anthropic, Google, or xAI |
 | API key | Your own AI API key, stored locally in this vault's plugin data |
 | Model | Model selection for the chosen provider |
 | License key | Premium license entry and validation |
