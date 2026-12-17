@@ -13,8 +13,15 @@ import { buildDataTab } from './tab-data';
 import { buildSlidesTab } from './tab-slides';
 import { buildTheologyTab } from './tab-theology';
 
+/**
+ * Marks the note's content area while it holds the ribbon, so the stylesheet can stack the
+ * ribbon above the editor instead of letting the editor overflow underneath it.
+ */
+const RIBBON_HOST_CLASS = 'arcadia-ribbon-host';
+
 export function removeToolbar(plugin: ArcadiaPluginInterface): void {
 	if (plugin.toolbarEl) {
+		plugin.toolbarEl.parentElement?.removeClass(RIBBON_HOST_CLASS);
 		plugin.toolbarEl.remove();
 		plugin.toolbarEl = null;
 	}
@@ -144,5 +151,8 @@ export function updateToolbar(plugin: ArcadiaPluginInterface): void {
 	}
 
 	// Always attach to view.contentEl
+	view.contentEl.addClass(RIBBON_HOST_CLASS);
 	view.contentEl.insertBefore(plugin.toolbarEl, view.contentEl.firstChild);
+	// Undo any shift left over from when the editor could overflow under the ribbon
+	view.contentEl.scrollTop = 0;
 }

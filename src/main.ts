@@ -1,6 +1,6 @@
 import { Debouncer, MarkdownView, Notice, Plugin, debounce } from 'obsidian';
 import type { ArcadiaToolbarSettings, ArcadiaPluginInterface, EditorContext } from './types';
-import { VIEW_TYPE_TOC, DEFAULT_SETTINGS } from './types';
+import { VIEW_TYPE_TOC, DEFAULT_SETTINGS, AI_PROVIDERS } from './types';
 import { ArcadiaTOCView } from './sidebar/toc-view';
 import { ArcadiaToolbarSettingTab } from './settings';
 import { updateToolbar, removeToolbar } from './ribbon/ribbon';
@@ -94,6 +94,15 @@ export default class ArcadiaToolbarPlugin extends Plugin implements ArcadiaPlugi
 		// Migrate activeTab 'draw' -> 'canvas'
 		if (this.settings.activeTab === 'draw') {
 			this.settings.activeTab = 'canvas';
+		}
+		// The old "Microsoft Copilot" choice sent requests to OpenAI with an OpenAI key; keep it working as OpenAI
+		if (this.settings.aiProvider === 'copilot') {
+			this.settings.aiProvider = 'openai';
+		}
+		// Retired model names fail at the provider, so fall back to the provider's current default
+		const aiProvider = AI_PROVIDERS[this.settings.aiProvider];
+		if (aiProvider && !aiProvider.models.includes(this.settings.aiModel)) {
+			this.settings.aiModel = aiProvider.models[0];
 		}
 	}
 

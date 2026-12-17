@@ -4,16 +4,21 @@ import { AI_PROVIDERS, CITATION_STYLES } from '../types';
 
 // Minimal response shapes for the supported AI provider APIs (only the fields read here).
 interface OpenAIChatResponse {
-	choices: { message: { content: string } }[];
+	choices: { message: { content: string | null; refusal?: string | null } }[];
 }
 
 interface AnthropicMessageResponse {
-	content: { text: string }[];
+	// Current Claude models may return thinking blocks before the text, so read by type
+	content: { type: string; text?: string }[];
+	stop_reason?: string;
 }
 
 interface GoogleGenerateContentResponse {
-	candidates: { content: { parts: { text: string }[] } }[];
+	candidates: { content: { parts: { text?: string; thought?: boolean }[] } }[];
 }
+
+// Room for the answer after any reasoning the model does first
+const MAX_OUTPUT_TOKENS = 16000;
 
 export async function callAI(plugin: ArcadiaPluginInterface, prompt: string): Promise<string> {
 	const provider = AI_PROVIDERS[plugin.settings.aiProvider];
@@ -34,11 +39,16 @@ export async function callAI(plugin: ArcadiaPluginInterface, prompt: string): Pr
 			body: JSON.stringify({
 				model,
 				messages: [{ role: 'user', content: prompt }],
-				max_tokens: 4096,
+				// OpenAI's current models take max_completion_tokens; xAI still documents max_tokens
+				...(plugin.settings.aiProvider === 'openai'
+					? { max_completion_tokens: MAX_OUTPUT_TOKENS }
+					: { max_tokens: MAX_OUTPUT_TOKENS }),
 			}),
 		});
 		const data = resp.json as OpenAIChatResponse;
-		return data.choices[0].message.content;
+		const message = data.choices?.[0]?.message;
+		if (message?.content) return message.content;
+		throw new Error(message?.refusal ? `The AI declined: ${message.refusal}` : 'The AI returned no text.');
 	}
 
 	if (provider.format === 'anthropic') {
@@ -52,12 +62,18 @@ export async function callAI(plugin: ArcadiaPluginInterface, prompt: string): Pr
 			},
 			body: JSON.stringify({
 				model,
-				max_tokens: 4096,
+				max_tokens: MAX_OUTPUT_TOKENS,
 				messages: [{ role: 'user', content: prompt }],
 			}),
 		});
 		const data = resp.json as AnthropicMessageResponse;
-		return data.content[0].text;
+		if (data.stop_reason === 'refusal') throw new Error('Claude declined this request.');
+		const text = (data.content ?? [])
+			.filter(block => block.type === 'text' && typeof block.text === 'string')
+			.map(block => block.text)
+			.join('');
+		if (!text) throw new Error('Claude returned no text.');
+		return text;
 	}
 
 	if (provider.format === 'google') {
@@ -74,7 +90,12 @@ export async function callAI(plugin: ArcadiaPluginInterface, prompt: string): Pr
 			}),
 		});
 		const data = resp.json as GoogleGenerateContentResponse;
-		return data.candidates[0].content.parts[0].text;
+		const text = (data.candidates?.[0]?.content?.parts ?? [])
+			.filter(part => !part.thought && typeof part.text === 'string')
+			.map(part => part.text)
+			.join('');
+		if (!text) throw new Error('Gemini returned no text.');
+		return text;
 	}
 
 	throw new Error(`Unknown AI provider format: ${String((provider as Record<string, unknown>).format)}`);
