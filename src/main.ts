@@ -8,7 +8,7 @@ import { closeDropdowns, positionDropdown } from './components/dropdown';
 import { setupScriptureHover, showScripturePopup } from './features/scripture-hover';
 import { callAI } from './features/ai-integration';
 import { registerCommands } from './utils/commands';
-import { isPluginEnabled, executeCommand, openInNewLeaf, getActiveEditor, getActiveMarkdownView } from './utils/dom';
+import { isPluginEnabled, executeCommand, openInNewLeaf, getActiveEditor, getActiveMarkdownView, cancelOwnSpeech } from './utils/dom';
 import { validateLicense, isCacheValid, hasActiveLicense } from './license';
 
 /** Shape of the persisted data.json, including the legacy showDrawTab field. */
@@ -21,7 +21,7 @@ export default class ArcadiaToolbarPlugin extends Plugin implements ArcadiaPlugi
 	scripturePopupEl: HTMLElement | null = null;
 	hoverTimeout: number | null = null;
 	scriptureCache = new Map<string, string>();
-	_filteredTableBackup: { start: number; end: number; original: string } | null = null;
+	_filteredTableBackup: { start: number; end: number; original: string; path?: string } | null = null;
 	private debouncedToolbarUpdate: Debouncer<[], void> | null = null;
 
 	async onload(): Promise<void> {
@@ -80,6 +80,8 @@ export default class ArcadiaToolbarPlugin extends Plugin implements ArcadiaPlugi
 		this.hideScripturePopup();
 		// Close any open dropdowns on unload
 		this.closeDropdowns();
+		// Do not keep reading aloud after the plugin is disabled
+		cancelOwnSpeech();
 	}
 
 	async loadSettings(): Promise<void> {

@@ -1,7 +1,10 @@
 import { App, Plugin, PluginSettingTab, Setting } from 'obsidian';
-import type { ArcadiaPluginInterface } from './types';
+import type { ArcadiaPluginInterface, ArcadiaToolbarSettings } from './types';
 import { BIBLE_TRANSLATIONS, COMMENTARIES, BIBLE_DICTIONARIES, AI_PROVIDERS } from './types';
 import { validateLicense, hasActiveLicense } from './license';
+
+/** Settings keys whose value is a boolean (the tab visibility toggles). */
+type BooleanSettingKey = { [K in keyof ArcadiaToolbarSettings]: ArcadiaToolbarSettings[K] extends boolean ? K : never }[keyof ArcadiaToolbarSettings];
 
 export class ArcadiaToolbarSettingTab extends PluginSettingTab {
 	plugin: ArcadiaPluginInterface;
@@ -19,7 +22,7 @@ export class ArcadiaToolbarSettingTab extends PluginSettingTab {
 		new Setting(containerEl).setName('Ribbon tabs').setHeading();
 
 
-		const tabToggles: { key: string; name: string; desc: string }[] = [
+		const tabToggles: { key: BooleanSettingKey; name: string; desc: string }[] = [
 			{ key: 'showHomeTab', name: 'Show home tab', desc: 'Text formatting, colors, headings, lists, alignment' },
 			{ key: 'showInsertTab', name: 'Show insert tab', desc: 'Links, images, tables, code, callouts, footnotes' },
 			{ key: 'showTheologyTab', name: 'Show theology tab', desc: 'Scripture blocks, cross-references, original language notes' },
@@ -37,9 +40,9 @@ export class ArcadiaToolbarSettingTab extends PluginSettingTab {
 			new Setting(containerEl)
 				.setName(tab.name)
 				.setDesc(tab.desc)
-				.addToggle(t => t.setValue((this.plugin.settings as unknown as Record<string, boolean>)[tab.key])
+				.addToggle(t => t.setValue(this.plugin.settings[tab.key])
 					.onChange(async v => {
-						(this.plugin.settings as unknown as Record<string, boolean>)[tab.key] = v;
+						this.plugin.settings[tab.key] = v;
 						await this.plugin.saveSettings();
 						this.plugin.updateToolbar();
 					}));

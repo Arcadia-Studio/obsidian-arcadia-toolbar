@@ -33,7 +33,7 @@ export function addColorButton(
 		openColorDropdown(plugin, wrapper, type, ctx);
 	});
 
-	group.querySelector('.arcadia-group-buttons')!.appendChild(wrapper);
+	(group.querySelector('.arcadia-group-buttons') ?? group).appendChild(wrapper);
 }
 
 function openColorDropdown(

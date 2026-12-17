@@ -3,7 +3,7 @@ import { createButton } from '../components/button';
 import { addGroup } from '../components/group';
 import { createDropdownTrigger, positionDropdown, closeDropdowns } from '../components/dropdown';
 import { getRecentFiles } from '../utils/dom';
-import { setIcon } from 'obsidian';
+import { TFile, setIcon } from 'obsidian';
 
 export function buildNavigateTab(plugin: ArcadiaPluginInterface, container: HTMLElement, _ctx: EditorContext | null): void {
 	// ---- Search group ----
@@ -152,8 +152,8 @@ function openRecentFilesDropdown(plugin: ArcadiaPluginInterface, anchor: HTMLEle
 				e.preventDefault();
 				e.stopPropagation();
 				const file = plugin.app.vault.getAbstractFileByPath(filePath);
-				if (file) {
-					void plugin.app.workspace.getLeaf(false).openFile(file as import('obsidian').TFile);
+				if (file instanceof TFile) {
+					void plugin.app.workspace.getLeaf(false).openFile(file);
 				}
 				closeDropdowns(plugin);
 			});

@@ -234,7 +234,7 @@ function parseCsvAndInsert(editor, csv) {
       }
     }
     cells.push(current.trim());
-    return cells;
+    return cells.map((c) => c.replace(/\|/g, "\\|"));
   });
   if (rows.length === 0) {
     new import_obsidian11.Notice("No valid CSV data");
@@ -315,11 +315,17 @@ function filterTableRows(plugin, editor) {
     return;
   }
   new FilterTableModal(plugin.app, (keyword) => {
+    var _a;
     if (!keyword)
       return;
     const lc = keyword.toLowerCase();
     const origText = tc.rawLines.join("\n");
-    plugin._filteredTableBackup = { start: tc.tableStart, end: tc.tableEnd, original: origText };
+    plugin._filteredTableBackup = {
+      start: tc.tableStart,
+      end: tc.tableEnd,
+      original: origText,
+      path: (_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path
+    };
     const kept = [];
     for (let i = 0; i < tc.rows.length; i++) {
       if (i === 0 || i === tc.separatorRow) {
@@ -341,18 +347,19 @@ function filterTableRows(plugin, editor) {
   }).open();
 }
 function clearTableFilter(plugin, editor) {
+  var _a;
   if (!plugin._filteredTableBackup) {
     new import_obsidian11.Notice("No active filter to clear");
     return;
   }
-  const { start, original } = plugin._filteredTableBackup;
+  const { start, original, path } = plugin._filteredTableBackup;
   const tc = getTableContext(editor);
-  if (tc) {
-    editor.replaceRange(original, { line: tc.tableStart, ch: 0 }, { line: tc.tableEnd, ch: editor.getLine(tc.tableEnd).length });
-  } else {
-    editor.setCursor({ line: start, ch: 0 });
-    editor.replaceRange(original + "\n", { line: start, ch: 0 });
+  const samePath = path === void 0 || path === ((_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path);
+  if (!tc || !samePath || tc.tableStart !== start) {
+    new import_obsidian11.Notice("Place the cursor inside the filtered table to restore it");
+    return;
   }
+  editor.replaceRange(original, { line: tc.tableStart, ch: 0 }, { line: tc.tableEnd, ch: editor.getLine(tc.tableEnd).length });
   plugin._filteredTableBackup = null;
   new import_obsidian11.Notice("Filter cleared, original table restored");
 }
@@ -407,7 +414,7 @@ __export(main_exports, {
   default: () => ArcadiaToolbarPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian22 = require("obsidian");
+var import_obsidian23 = require("obsidian");
 
 // src/types.ts
 var VIEW_TYPE_TOC = "arcadia-toc-view";
@@ -784,7 +791,7 @@ for (const [canonical, abbrevs, hub, api] of BIBLE_BOOKS) {
 }
 var ALL_BOOK_NAMES = BIBLE_BOOKS.flatMap(([canonical, abbrevs]) => [canonical, ...abbrevs]).sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 var SCRIPTURE_REF_REGEX = new RegExp(
-  `(${ALL_BOOK_NAMES.join("|")})\\.?\\s+(\\d{1,3}):(\\d{1,3})(?:\\s*[-\u2013\u2014]\\s*(\\d{1,3}))?`,
+  `\\b(${ALL_BOOK_NAMES.join("|")})\\.?\\s+(\\d{1,3}):(\\d{1,3})(?:\\s*[-\u2013\u2014]\\s*(\\d{1,3}))?`,
   "gi"
 );
 var COMMENTARIES = {
@@ -861,12 +868,21 @@ var ArcadiaTOCView = class extends import_obsidian.ItemView {
       this.app.workspace.on("editor-change", () => this.debouncedRender())
     );
   }
+  /**
+   * The note to outline. Clicking inside this sidebar view makes it the active
+   * leaf, so fall back to the most recent leaf in the main area.
+   */
+  getTargetView() {
+    const active = this.app.workspace.getActiveViewOfType(import_obsidian.MarkdownView);
+    if (active)
+      return active;
+    const recent = this.app.workspace.getMostRecentLeaf();
+    return (recent == null ? void 0 : recent.view) instanceof import_obsidian.MarkdownView ? recent.view : null;
+  }
   renderTOC() {
-    const content = this.containerEl.children[1];
-    if (!content)
-      return;
+    const content = this.contentEl;
     content.empty();
-    const activeView = this.app.workspace.getActiveViewOfType(import_obsidian.MarkdownView);
+    const activeView = this.getTargetView();
     if (!activeView || !activeView.file) {
       const empty = content.createDiv({ cls: "arcadia-toc-empty" });
       const iconContainer = empty.createDiv({ cls: "arcadia-toc-empty-icon" });
@@ -904,6 +920,7 @@ var ArcadiaTOCView = class extends import_obsidian.ItemView {
       item.createSpan({ text: heading.heading, cls: "arcadia-toc-text" });
       item.addEventListener("click", () => {
         const line = heading.position.start.line;
+        this.app.workspace.setActiveLeaf(activeView.leaf, { focus: true });
         editor.setCursor(line, 0);
         editor.scrollIntoView(
           { from: { line, ch: 0 }, to: { line, ch: 0 } },
@@ -1198,8 +1215,10 @@ function isPluginEnabled(plugin, pluginId) {
   return Boolean((_d = (_c = appWithPlugins.internalPlugins) == null ? void 0 : _c.getEnabledPluginById) == null ? void 0 : _d.call(_c, pluginId));
 }
 function executeCommand(plugin, commandId) {
-  const ran = plugin.app.commands.executeCommandById(commandId);
-  if (ran === false) {
+  var _a, _b;
+  const commands = plugin.app.commands;
+  const ran = (_b = (_a = commands == null ? void 0 : commands.executeCommandById) == null ? void 0 : _a.call(commands, commandId)) != null ? _b : false;
+  if (!ran) {
     new import_obsidian4.Notice("That action is not available right now. The command may require a different view or a plugin that is not enabled.");
   }
 }
@@ -1218,12 +1237,10 @@ function getActiveMarkdownView(plugin) {
   return plugin.app.workspace.getActiveViewOfType(import_obsidian4.MarkdownView);
 }
 function isReadingView(view) {
-  var _a;
-  return ((_a = view.getMode) == null ? void 0 : _a.call(view)) === "preview";
+  return view.getMode() === "preview";
 }
 function getRecentFiles(plugin) {
-  var _a, _b;
-  return ((_b = (_a = plugin.app.workspace).getLastOpenFiles) == null ? void 0 : _b.call(_a)) || [];
+  return plugin.app.workspace.getLastOpenFiles();
 }
 function getUnresolvedLinks(plugin) {
   return plugin.app.metadataCache.unresolvedLinks || null;
@@ -1243,6 +1260,7 @@ Remaining: ${Math.max(0, nextTarget - words).toLocaleString()} words`,
     1e4
   );
 }
+var activeUtterance = null;
 function readAloud(plugin) {
   const view = plugin.app.workspace.getActiveViewOfType(import_obsidian4.MarkdownView);
   if (!view) {
@@ -1262,14 +1280,26 @@ function readAloud(plugin) {
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.rate = 1;
   utterance.pitch = 1;
+  utterance.onend = utterance.onerror = () => {
+    if (activeUtterance === utterance)
+      activeUtterance = null;
+  };
+  activeUtterance = utterance;
   window.speechSynthesis.speak(utterance);
   new import_obsidian4.Notice("Reading aloud...");
 }
 function stopSpeaking() {
   if (window.speechSynthesis) {
     window.speechSynthesis.cancel();
+    activeUtterance = null;
     new import_obsidian4.Notice("Stopped speaking");
   }
+}
+function cancelOwnSpeech() {
+  if (activeUtterance && window.speechSynthesis) {
+    window.speechSynthesis.cancel();
+  }
+  activeUtterance = null;
 }
 function showDocStats(plugin) {
   const view = plugin.app.workspace.getActiveViewOfType(import_obsidian4.MarkdownView);
@@ -1321,7 +1351,7 @@ async function createUnresolvedPages(plugin) {
   let created = 0;
   let failed = 0;
   for (const name of unresolvedSet) {
-    const filePath = `${folderPath}/${name}.md`;
+    const filePath = (0, import_obsidian4.normalizePath)(`${folderPath}/${name}.md`);
     const exists = plugin.app.vault.getAbstractFileByPath(filePath);
     if (!exists) {
       try {
@@ -1344,11 +1374,20 @@ var import_obsidian6 = require("obsidian");
 
 // src/premium-modal.ts
 var import_obsidian5 = require("obsidian");
+var MIN_KEY_LENGTH = 11;
 var PremiumModal = class extends import_obsidian5.Modal {
   constructor(app, plugin, featureName) {
     super(app);
     this.textInputEl = null;
+    this.statusEl = null;
     this.validating = false;
+    this.closed = false;
+    /** The most recent value typed or pasted into the key field. */
+    this.latestKey = "";
+    /** Validate once typing pauses, instead of on every keystroke. */
+    this.scheduleValidation = (0, import_obsidian5.debounce)(() => {
+      void this.validateLatestKey();
+    }, 600, true);
     this.plugin = plugin;
     this.featureName = featureName;
   }
@@ -1362,30 +1401,13 @@ var PremiumModal = class extends import_obsidian5.Modal {
       text: "Purchase a license to unlock all premium features, or enter your existing license key below.",
       cls: "setting-item-description"
     });
-    const statusEl = contentEl.createEl("p", { cls: "setting-item-description" });
+    this.statusEl = contentEl.createEl("p", { cls: "setting-item-description" });
     new import_obsidian5.Setting(contentEl).setName("License key").setDesc("Enter your license key").addText((text) => {
       this.textInputEl = text.inputEl;
-      text.setPlaceholder("Xxxx-xxxx-xxxx-xxxx").onChange(async (value) => {
-        const key = value.trim();
-        if (key.length <= 10 || this.validating)
-          return;
-        this.validating = true;
-        statusEl.setText("Checking license key...");
-        try {
-          const result = await validateLicense(key);
-          if (result.outcome === "valid") {
-            this.plugin.settings.licenseKey = key;
-            this.plugin.settings.licenseStatus = result.status;
-            this.plugin.settings.isPro = true;
-            await this.plugin.saveSettings();
-            new import_obsidian5.Notice("License activated. Premium features are now unlocked.");
-            this.close();
-          } else {
-            statusEl.setText(result.message);
-          }
-        } finally {
-          this.validating = false;
-        }
+      text.setPlaceholder("Xxxx-xxxx-xxxx-xxxx").onChange((value) => {
+        this.latestKey = value.trim();
+        if (this.latestKey.length >= MIN_KEY_LENGTH)
+          this.scheduleValidation();
       });
     });
     new import_obsidian5.Setting(contentEl).addButton(
@@ -1400,7 +1422,38 @@ var PremiumModal = class extends import_obsidian5.Modal {
       })
     );
   }
+  async validateLatestKey() {
+    var _a, _b, _c, _d;
+    const key = this.latestKey;
+    if (this.closed || this.validating || key.length < MIN_KEY_LENGTH)
+      return;
+    this.validating = true;
+    (_a = this.statusEl) == null ? void 0 : _a.setText("Checking license key...");
+    try {
+      const result = await validateLicense(key);
+      if (this.closed)
+        return;
+      if (result.outcome === "valid") {
+        this.plugin.settings.licenseKey = key;
+        this.plugin.settings.licenseStatus = result.status;
+        this.plugin.settings.isPro = true;
+        await this.plugin.saveSettings();
+        (_c = (_b = this.plugin).updateToolbar) == null ? void 0 : _c.call(_b);
+        new import_obsidian5.Notice("License activated. Premium features are now unlocked.");
+        this.close();
+      } else {
+        (_d = this.statusEl) == null ? void 0 : _d.setText(result.message);
+      }
+    } finally {
+      this.validating = false;
+      if (!this.closed && this.latestKey !== key && this.latestKey.length >= MIN_KEY_LENGTH) {
+        this.scheduleValidation();
+      }
+    }
+  }
   onClose() {
+    this.closed = true;
+    this.scheduleValidation.cancel();
     this.contentEl.empty();
   }
 };
@@ -1609,12 +1662,12 @@ function toggleBulletList(editor) {
   var _a;
   const cursor = editor.getCursor();
   const line = editor.getLine(cursor.line);
-  if (line.match(/^(\s*)- /)) {
+  if (line.match(/^(\s*)- \[[ xX]\] /)) {
+    editor.setLine(cursor.line, line.replace(/^(\s*)- \[[ xX]\] /, "$1- "));
+  } else if (line.match(/^(\s*)- /)) {
     editor.setLine(cursor.line, line.replace(/^(\s*)- /, "$1"));
   } else if (line.match(/^(\s*)\d+\. /)) {
     editor.setLine(cursor.line, line.replace(/^(\s*)\d+\. /, "$1- "));
-  } else if (line.match(/^(\s*)- \[[ x]\] /)) {
-    editor.setLine(cursor.line, line.replace(/^(\s*)- \[[ x]\] /, "$1- "));
   } else {
     const indent2 = ((_a = line.match(/^(\s*)/)) == null ? void 0 : _a[0]) || "";
     editor.setLine(cursor.line, indent2 + "- " + line.trimStart());
@@ -1748,7 +1801,7 @@ function insertHorizontalRule(editor) {
 function insertCallout(editor) {
   const cursor = editor.getCursor();
   editor.replaceRange("> [!note] Title\n> Content goes here...\n", cursor);
-  editor.setCursor({ line: cursor.line, ch: 10 });
+  editor.setCursor({ line: cursor.line, ch: cursor.ch + 10 });
 }
 function insertFootnote(editor) {
   const text = editor.getValue();
@@ -1847,7 +1900,7 @@ function insertScriptureBlock(plugin, editor) {
 `,
     cursor
   );
-  editor.setCursor({ line: cursor.line + 1, ch: 3 });
+  editor.setCursor({ line: cursor.line + 1, ch: 4 });
 }
 function insertCrossReference(editor) {
   const selection = editor.getSelection();
@@ -1893,10 +1946,10 @@ function insertLanguageNote(editor) {
 `,
     cursor
   );
-  editor.setCursor({ line: cursor.line + 1, ch: 11 });
+  editor.setCursor({ line: cursor.line + 1, ch: 12 });
 }
 function insertCitationFootnote(editor, styleKey) {
-  const style = CITATION_STYLES_LOCAL[styleKey];
+  const style = CITATION_STYLES[styleKey];
   if (!style)
     return;
   const text = editor.getValue();
@@ -1920,7 +1973,7 @@ function insertCitationFootnote(editor, styleKey) {
   new import_obsidian8.Notice(`${style.name} footnote [^${num}] inserted`);
 }
 function insertInlineCitation(editor, styleKey) {
-  const style = CITATION_STYLES_LOCAL[styleKey];
+  const style = CITATION_STYLES[styleKey];
   if (!style)
     return;
   const cursor = editor.getCursor();
@@ -1968,11 +2021,11 @@ function generateBibliography(editor) {
     new import_obsidian8.Notice(`Bibliography generated with ${sorted.length} entries`);
   }
 }
-var CITATION_STYLES_LOCAL = CITATION_STYLES;
 
 // src/components/color-picker.ts
 var import_obsidian9 = require("obsidian");
 function addColorButton(plugin, group, type, iconName, tooltip, currentColor, ctx) {
+  var _a;
   const wrapper = createDiv({ cls: "arcadia-dropdown-wrapper" });
   const btnEl = wrapper.createEl("button", { cls: "arcadia-btn arcadia-color-btn" });
   btnEl.setAttribute("title", tooltip);
@@ -1987,7 +2040,7 @@ function addColorButton(plugin, group, type, iconName, tooltip, currentColor, ct
     e.stopPropagation();
     openColorDropdown(plugin, wrapper, type, ctx);
   });
-  group.querySelector(".arcadia-group-buttons").appendChild(wrapper);
+  ((_a = group.querySelector(".arcadia-group-buttons")) != null ? _a : group).appendChild(wrapper);
 }
 function openColorDropdown(plugin, wrapper, type, ctx) {
   closeDropdowns(plugin);
@@ -2415,9 +2468,12 @@ async function callAI(plugin, prompt) {
   }
   if (provider.format === "google") {
     const resp = await (0, import_obsidian12.requestUrl)({
-      url: `${provider.endpoint}/${model}:generateContent?key=${plugin.settings.aiApiKey}`,
+      url: `${provider.endpoint}/${encodeURIComponent(model)}:generateContent`,
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "x-goog-api-key": plugin.settings.aiApiKey,
+        "Content-Type": "application/json"
+      },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }]
       })
@@ -2426,6 +2482,14 @@ async function callAI(plugin, prompt) {
     return data.candidates[0].content.parts[0].text;
   }
   throw new Error(`Unknown AI provider format: ${String(provider.format)}`);
+}
+function tableUnchanged(editor, start, rawLines) {
+  if (start + rawLines.length - 1 > editor.lastLine())
+    return false;
+  return rawLines.every((line, i) => editor.getLine(start + i) === line);
+}
+function replaceLiteral(text, search, replacement) {
+  return text.replace(search, () => replacement);
 }
 async function aiGenerateTable(plugin, editor) {
   const description = editor.getSelection() || "";
@@ -2462,6 +2526,10 @@ Generate 5 realistic data rows for this table. Return ONLY the markdown table ro
     new import_obsidian12.Notice("Generating data...");
     const result = await callAI(plugin, prompt);
     if (result) {
+      if (!tableUnchanged(editor, tc.tableStart, tc.rawLines)) {
+        new import_obsidian12.Notice("The table changed while the AI was working, so nothing was inserted. Try again.");
+        return;
+      }
       const insertLine = tc.tableEnd;
       editor.replaceRange("\n" + result.trim(), { line: insertLine, ch: editor.getLine(insertLine).length });
       new import_obsidian12.Notice("Data rows added");
@@ -2485,6 +2553,10 @@ ${tableText}`;
     new import_obsidian12.Notice("Adding calculated column...");
     const result = await callAI(plugin, prompt);
     if (result) {
+      if (!tableUnchanged(editor, tc.tableStart, tc.rawLines)) {
+        new import_obsidian12.Notice("The table changed while the AI was working, so nothing was replaced. Try again.");
+        return;
+      }
       editor.replaceRange(result.trim(), { line: tc.tableStart, ch: 0 }, { line: tc.tableEnd, ch: editor.getLine(tc.tableEnd).length });
       new import_obsidian12.Notice("Calculated column added");
     }
@@ -2528,16 +2600,18 @@ Citations to convert:
 ${citationTexts.join("\n")}`;
     const result = await callAI(plugin, prompt);
     const lines = result.trim().split("\n").filter((l) => l.trim().length > 0);
-    let newText = text;
+    const currentText = editor.getValue();
+    let newText = currentText;
     for (let i = 0; i < entries.length && i < lines.length; i++) {
       const converted = lines[i].replace(/^\d+\.\s*(\[footnote\]\s*)?/, "").trim();
-      newText = newText.replace(entries[i].fullMatch, `[^${entries[i].num}]: ${converted}`);
+      newText = replaceLiteral(newText, entries[i].fullMatch, `[^${entries[i].num}]: ${converted}`);
     }
     for (let i = 0; i < inlines.length && i + entries.length < lines.length; i++) {
       const converted = lines[i + entries.length].replace(/^\d+\.\s*(\[inline\]\s*)?/, "").trim();
-      newText = newText.replace(inlines[i].fullMatch, converted.startsWith("(") ? converted : `(${converted})`);
+      newText = replaceLiteral(newText, inlines[i].fullMatch, converted.startsWith("(") ? converted : `(${converted})`);
     }
-    editor.setValue(newText);
+    if (newText !== currentText)
+      editor.setValue(newText);
     new import_obsidian12.Notice(`Converted ${entries.length + inlines.length} citation(s) to ${style.name}`);
   } catch (err) {
     new import_obsidian12.Notice(`AI error: ${err.message}`);
@@ -2567,16 +2641,18 @@ Citations:
 ${citationList}`;
     const result = await callAI(plugin, prompt);
     const lines = result.trim().split("\n").filter((l) => l.trim().length > 0);
-    let newText = text;
+    const currentText = editor.getValue();
+    let newText = currentText;
     let linked = 0;
     for (let i = 0; i < entries.length && i < lines.length; i++) {
       const line = lines[i].replace(/^\d+\.\s*/, "").trim();
-      if (line.includes("](https://")) {
-        newText = newText.replace(entries[i].fullMatch, `[^${entries[i].num}]: ${line}`);
+      if (line.includes("](https://") && newText.includes(entries[i].fullMatch)) {
+        newText = replaceLiteral(newText, entries[i].fullMatch, `[^${entries[i].num}]: ${line}`);
         linked++;
       }
     }
-    editor.setValue(newText);
+    if (newText !== currentText)
+      editor.setValue(newText);
     new import_obsidian12.Notice(`Linked ${linked} of ${entries.length} citation(s) to Google Books`);
   } catch (err) {
     new import_obsidian12.Notice(`AI error: ${err.message}`);
@@ -2587,6 +2663,11 @@ async function aiNotesToSlides(plugin, editor) {
   const text = editor.getValue();
   if (text.trim().length === 0) {
     new import_obsidian12.Notice("Document is empty, nothing to convert");
+    return;
+  }
+  const activeFile = plugin.app.workspace.getActiveFile();
+  if (!activeFile) {
+    new import_obsidian12.Notice("No active file");
     return;
   }
   new import_obsidian12.Notice("Converting notes to slides... (AI processing)");
@@ -2605,14 +2686,9 @@ async function aiNotesToSlides(plugin, editor) {
 Document to convert:
 ${text}`;
     const result = await callAI(plugin, prompt);
-    const activeFile = plugin.app.workspace.getActiveFile();
-    if (!activeFile) {
-      new import_obsidian12.Notice("No active file");
-      return;
-    }
     const baseName = activeFile.basename;
     const parentPath = ((_a = activeFile.parent) == null ? void 0 : _a.path) && activeFile.parent.path !== "/" ? activeFile.parent.path : "";
-    const buildPath = (suffix) => parentPath ? `${parentPath}/${baseName} - Slides${suffix}.md` : `${baseName} - Slides${suffix}.md`;
+    const buildPath = (suffix) => (0, import_obsidian12.normalizePath)(parentPath ? `${parentPath}/${baseName} - Slides${suffix}.md` : `${baseName} - Slides${suffix}.md`);
     let slidesPath = buildPath("");
     for (let n = 2; plugin.app.vault.getAbstractFileByPath(slidesPath) && n < 100; n++) {
       slidesPath = buildPath(` ${n}`);
@@ -3081,7 +3157,7 @@ function openRecentFilesDropdown(plugin, anchor) {
         e.preventDefault();
         e.stopPropagation();
         const file = plugin.app.vault.getAbstractFileByPath(filePath);
-        if (file) {
+        if (file instanceof import_obsidian14.TFile) {
           void plugin.app.workspace.getLeaf(false).openFile(file);
         }
         closeDropdowns(plugin);
@@ -3339,8 +3415,7 @@ function openCanvasTemplatesDropdown(plugin, anchor) {
           const file = await plugin.app.vault.create(fileName, tmpl.content);
           await plugin.app.workspace.getLeaf(false).openFile(file);
         } catch (err) {
-          const { Notice: Notice8 } = await import("obsidian");
-          new Notice8("Could not create canvas: " + err.message);
+          new import_obsidian15.Notice("Could not create canvas: " + err.message);
         }
       })();
     });
@@ -3601,12 +3676,8 @@ function insertSizedTable(plugin, ctx, rows, cols) {
   const header = "| " + Array.from({ length: cols }, (_, i) => `Header ${i + 1}`).join(" | ") + " |";
   const separator = "| " + Array.from({ length: cols }, () => "--------").join(" | ") + " |";
   const dataRow = "| " + Array.from({ length: cols }, () => "        ").join(" | ") + " |";
-  const dataRows = Array.from({ length: rows - 1 }, () => dataRow).join("\n");
-  const table = `
-${header}
-${separator}
-${dataRows}
-`;
+  const dataRows = Array.from({ length: rows - 1 }, () => dataRow);
+  const table = "\n" + [header, separator, ...dataRows].join("\n") + "\n";
   const cursor = activeCtx.editor.getCursor();
   activeCtx.editor.replaceRange(table, cursor);
   activeCtx.editor.setCursor({ line: cursor.line + 1, ch: 2 });
@@ -3697,19 +3768,20 @@ function insertSlideBackground(editor) {
   const cursor = editor.getCursor();
   editor.replaceRange('<!-- .slide: data-background="image-url" data-background-opacity="0.5" -->\n', cursor);
   editor.setSelection(
-    { line: cursor.line, ch: 31 },
-    { line: cursor.line, ch: 40 }
+    { line: cursor.line, ch: cursor.ch + 30 },
+    { line: cursor.line, ch: cursor.ch + 39 }
   );
 }
 function insertSlideThemeFrontmatter(editor, theme) {
   const firstLine = editor.getLine(0);
-  if (firstLine === "---") {
+  if (firstLine.trimEnd() === "---") {
     const text = editor.getValue();
-    const endIdx = text.indexOf("---", 4);
+    const closeMatch = /\n---[ \t]*(?:\n|$)/.exec(text.substring(3));
+    const endIdx = closeMatch ? 3 + closeMatch.index + 1 : -1;
     if (endIdx > 0) {
       const frontmatter = text.substring(0, endIdx + 3);
-      if (frontmatter.includes("theme:")) {
-        const updated = frontmatter.replace(/theme:\s*.*/, `theme: ${theme}`);
+      if (/^theme:/m.test(frontmatter)) {
+        const updated = frontmatter.replace(/^theme:.*$/m, `theme: ${theme}`);
         editor.replaceRange(updated, { line: 0, ch: 0 }, editor.offsetToPos(endIdx + 3));
       } else {
         editor.replaceRange(`theme: ${theme}
@@ -4207,6 +4279,9 @@ function updateToolbar(plugin) {
   view.contentEl.insertBefore(plugin.toolbarEl, view.contentEl.firstChild);
 }
 
+// src/features/scripture-hover.ts
+var import_obsidian22 = require("obsidian");
+
 // src/features/bible-api.ts
 var import_obsidian21 = require("obsidian");
 var MAX_CACHE_ENTRIES = 200;
@@ -4248,8 +4323,9 @@ async function fetchBibleText(plugin, ref) {
   const trans = plugin.settings.hoverBibleTranslation.toLowerCase();
   const verseRange = ref.endVerse ? `${ref.apiName} ${ref.chapter}:${ref.verse}-${ref.endVerse}` : `${ref.apiName} ${ref.chapter}:${ref.verse}`;
   const cacheKey = `bible:${trans}:${verseRange}`;
-  if (plugin.scriptureCache.has(cacheKey))
-    return plugin.scriptureCache.get(cacheKey);
+  const cached = plugin.scriptureCache.get(cacheKey);
+  if (cached !== void 0)
+    return cached;
   try {
     const url = `https://bible-api.com/${encodeURIComponent(verseRange)}?translation=${trans}`;
     const resp = await (0, import_obsidian21.requestUrl)({ url });
@@ -4277,8 +4353,9 @@ async function fetchCommentary(plugin, ref) {
   if (!commentary)
     return "Commentary not found";
   const cacheKey = `commentary:${commentaryKey}:${ref.hubPath}:${ref.chapter}:${ref.verse}`;
-  if (plugin.scriptureCache.has(cacheKey))
-    return plugin.scriptureCache.get(cacheKey);
+  const cached = plugin.scriptureCache.get(cacheKey);
+  if (cached !== void 0)
+    return cached;
   try {
     const chapterCacheKey = `chapter:${commentaryKey}:${ref.hubPath}:${ref.chapter}`;
     let chapterHtml = plugin.scriptureCache.get(chapterCacheKey);
@@ -4329,8 +4406,9 @@ async function fetchDictionary(plugin, ref) {
   if (!dict)
     return "Dictionary not found";
   const cacheKey = `dict:${dictKey}:${ref.hubPath}:${ref.chapter}:${ref.verse}`;
-  if (plugin.scriptureCache.has(cacheKey))
-    return plugin.scriptureCache.get(cacheKey);
+  const cached = plugin.scriptureCache.get(cacheKey);
+  if (cached !== void 0)
+    return cached;
   try {
     await fetchBibleText(plugin, ref);
     const result = `<div class="arcadia-popup-source">${escapeHtml(dict.name)}</div><em>Dictionary lookup for ${ref.canonical} ${ref.chapter}:${ref.verse}</em><br><br><small>Tip: Dictionary mode works best with an AI API key configured. Enable AI in settings for automatic term identification and lookup.</small>`;
@@ -4350,10 +4428,16 @@ function showScripturePopup(plugin, anchorEl, refText) {
     return;
   if (plugin.hoverTimeout)
     window.clearTimeout(plugin.hoverTimeout);
+  const existing = plugin.scripturePopupEl;
+  if (existing && existing.isConnected && existing.dataset.ref === refText) {
+    plugin.hoverTimeout = null;
+    return;
+  }
   plugin.hoverTimeout = window.setTimeout(() => {
     void (async () => {
       plugin.hideScripturePopup();
       const popup = createDiv({ cls: "arcadia-scripture-popup" });
+      popup.dataset.ref = refText;
       const header = popup.createDiv({ cls: "arcadia-popup-header" });
       header.createSpan({
         cls: "arcadia-popup-ref",
@@ -4412,18 +4496,13 @@ function showScripturePopup(plugin, anchorEl, refText) {
             break;
         }
         if (plugin.scripturePopupEl === popup) {
-          content.textContent = "";
-          const parser = new DOMParser();
-          const parsed = parser.parseFromString(result, "text/html");
-          const resultDiv = content.createDiv();
-          while (parsed.body.firstChild) {
-            resultDiv.appendChild(parsed.body.firstChild);
-          }
+          content.empty();
+          content.createDiv().appendChild((0, import_obsidian22.sanitizeHTMLToDom)(result));
         }
       } catch (err) {
         if (plugin.scripturePopupEl === popup) {
-          content.textContent = "";
-          content.createEl("em", { text: `Error: ${err.message}` });
+          content.empty();
+          content.createEl("em", { text: `Error: ${err instanceof Error ? err.message : String(err)}` });
         }
       }
     })();
@@ -4431,6 +4510,7 @@ function showScripturePopup(plugin, anchorEl, refText) {
 }
 function setupScriptureHover(plugin, registerMarkdownPostProcessor, registerEditorExtension, registerDomEvent) {
   registerMarkdownPostProcessor((el) => {
+    var _a;
     if (plugin.settings.hoverMode === "off" || !plugin.isPremium)
       return;
     const walker = el.doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -4479,7 +4559,7 @@ function setupScriptureHover(plugin, registerMarkdownPostProcessor, registerEdit
       if (lastIdx < text.length) {
         frag.appendText(text.substring(lastIdx));
       }
-      node.parentNode.replaceChild(frag, node);
+      (_a = node.parentNode) == null ? void 0 : _a.replaceChild(frag, node);
     }
   });
   void Promise.all([
@@ -4662,7 +4742,7 @@ function registerCommands(plugin) {
 }
 
 // src/main.ts
-var ArcadiaToolbarPlugin = class extends import_obsidian22.Plugin {
+var ArcadiaToolbarPlugin = class extends import_obsidian23.Plugin {
   constructor() {
     super(...arguments);
     this.toolbarEl = null;
@@ -4690,7 +4770,7 @@ var ArcadiaToolbarPlugin = class extends import_obsidian22.Plugin {
         }
       }
     });
-    this.debouncedToolbarUpdate = (0, import_obsidian22.debounce)(() => this.updateToolbar(), 100, true);
+    this.debouncedToolbarUpdate = (0, import_obsidian23.debounce)(() => this.updateToolbar(), 100, true);
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
       var _a;
       return (_a = this.debouncedToolbarUpdate) == null ? void 0 : _a.call(this);
@@ -4718,6 +4798,7 @@ var ArcadiaToolbarPlugin = class extends import_obsidian22.Plugin {
     removeToolbar(this);
     this.hideScripturePopup();
     this.closeDropdowns();
+    cancelOwnSpeech();
   }
   async loadSettings() {
     const data = await this.loadData();
@@ -4760,7 +4841,7 @@ var ArcadiaToolbarPlugin = class extends import_obsidian22.Plugin {
       this.settings.isPro = false;
       await this.saveSettings();
       if (hadPremium) {
-        new import_obsidian22.Notice("Arcadia Toolbar: your license key is no longer valid. Premium features are disabled. Check your key in settings.");
+        new import_obsidian23.Notice("Arcadia Toolbar: your license key is no longer valid. Premium features are disabled. Check your key in settings.");
       }
     }
   }

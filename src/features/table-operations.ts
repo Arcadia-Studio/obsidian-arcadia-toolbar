@@ -185,7 +185,8 @@ function parseCsvAndInsert(editor: Editor, csv: string): void {
 			}
 		}
 		cells.push(current.trim());
-		return cells;
+		// A literal pipe would split the markdown cell, so escape it
+		return cells.map(c => c.replace(/\|/g, '\\|'));
 	});
 
 	if (rows.length === 0) { new Notice('No valid CSV data'); return; }
@@ -308,7 +309,12 @@ export function filterTableRows(plugin: ArcadiaPluginInterface, editor: Editor):
 		if (!keyword) return;
 		const lc = keyword.toLowerCase();
 		const origText = tc.rawLines.join('\n');
-		plugin._filteredTableBackup = { start: tc.tableStart, end: tc.tableEnd, original: origText };
+		plugin._filteredTableBackup = {
+			start: tc.tableStart,
+			end: tc.tableEnd,
+			original: origText,
+			path: plugin.app.workspace.getActiveFile()?.path,
+		};
 		const kept: string[][] = [];
 		for (let i = 0; i < tc.rows.length; i++) {
 			if (i === 0 || i === tc.separatorRow) { kept.push(tc.rows[i]); continue; }
@@ -324,14 +330,15 @@ export function filterTableRows(plugin: ArcadiaPluginInterface, editor: Editor):
 
 export function clearTableFilter(plugin: ArcadiaPluginInterface, editor: Editor): void {
 	if (!plugin._filteredTableBackup) { new Notice('No active filter to clear'); return; }
-	const { start, original } = plugin._filteredTableBackup;
+	const { start, original, path } = plugin._filteredTableBackup;
+	// Only restore into the table that was filtered, never over a different table or note
 	const tc = getTableContext(editor);
-	if (tc) {
-		editor.replaceRange(original, { line: tc.tableStart, ch: 0 }, { line: tc.tableEnd, ch: editor.getLine(tc.tableEnd).length });
-	} else {
-		editor.setCursor({ line: start, ch: 0 });
-		editor.replaceRange(original + '\n', { line: start, ch: 0 });
+	const samePath = path === undefined || path === plugin.app.workspace.getActiveFile()?.path;
+	if (!tc || !samePath || tc.tableStart !== start) {
+		new Notice('Place the cursor inside the filtered table to restore it');
+		return;
 	}
+	editor.replaceRange(original, { line: tc.tableStart, ch: 0 }, { line: tc.tableEnd, ch: editor.getLine(tc.tableEnd).length });
 	plugin._filteredTableBackup = null;
 	new Notice('Filter cleared, original table restored');
 }

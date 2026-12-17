@@ -303,7 +303,7 @@ const ALL_BOOK_NAMES = BIBLE_BOOKS.flatMap(([canonical, abbrevs]) => [canonical,
 	.sort((a, b) => b.length - a.length)
 	.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 export const SCRIPTURE_REF_REGEX = new RegExp(
-	`(${ALL_BOOK_NAMES.join('|')})\\.?\\s+(\\d{1,3}):(\\d{1,3})(?:\\s*[-\u2013\u2014]\\s*(\\d{1,3}))?`,
+	`\\b(${ALL_BOOK_NAMES.join('|')})\\.?\\s+(\\d{1,3}):(\\d{1,3})(?:\\s*[-\u2013\u2014]\\s*(\\d{1,3}))?`,
 	'gi'
 );
 
@@ -433,7 +433,7 @@ export interface ArcadiaPluginInterface {
 	scripturePopupEl: HTMLElement | null;
 	hoverTimeout: number | null;
 	scriptureCache: Map<string, string>;
-	_filteredTableBackup: { start: number; end: number; original: string } | null;
+	_filteredTableBackup: { start: number; end: number; original: string; path?: string } | null;
 
 	saveSettings(): Promise<void>;
 	updateToolbar(): void;

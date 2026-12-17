@@ -1,4 +1,4 @@
-import { App, Modal, Notice, Setting } from 'obsidian';
+import { App, Modal, Notice, Setting, debounce } from 'obsidian';
 import { validateLicense, LicenseStatus } from './license';
 
 interface PremiumPlugin {
@@ -8,13 +8,24 @@ interface PremiumPlugin {
 		isPro: boolean;
 	};
 	saveSettings(): Promise<void>;
+	/** Re-render the toolbar so locked controls unlock right away. */
+	updateToolbar?(): void;
 }
+
+/** Keys shorter than this are not sent for validation. */
+const MIN_KEY_LENGTH = 11;
 
 export class PremiumModal extends Modal {
 	private plugin: PremiumPlugin;
 	private featureName: string;
 	private textInputEl: HTMLInputElement | null = null;
+	private statusEl: HTMLElement | null = null;
 	private validating = false;
+	private closed = false;
+	/** The most recent value typed or pasted into the key field. */
+	private latestKey = '';
+	/** Validate once typing pauses, instead of on every keystroke. */
+	private scheduleValidation = debounce(() => { void this.validateLatestKey(); }, 600, true);
 
 	constructor(app: App, plugin: PremiumPlugin, featureName: string) {
 		super(app);
@@ -33,7 +44,7 @@ export class PremiumModal extends Modal {
 			cls: 'setting-item-description',
 		});
 
-		const statusEl = contentEl.createEl('p', { cls: 'setting-item-description' });
+		this.statusEl = contentEl.createEl('p', { cls: 'setting-item-description' });
 
 		new Setting(contentEl)
 			.setName('License key')
@@ -42,26 +53,9 @@ export class PremiumModal extends Modal {
 				this.textInputEl = text.inputEl;
 				text
 					.setPlaceholder('Xxxx-xxxx-xxxx-xxxx')
-					.onChange(async (value) => {
-						const key = value.trim();
-						if (key.length <= 10 || this.validating) return;
-						this.validating = true;
-						statusEl.setText('Checking license key...');
-						try {
-							const result = await validateLicense(key);
-							if (result.outcome === 'valid') {
-								this.plugin.settings.licenseKey = key;
-								this.plugin.settings.licenseStatus = result.status;
-								this.plugin.settings.isPro = true;
-								await this.plugin.saveSettings();
-								new Notice('License activated. Premium features are now unlocked.');
-								this.close();
-							} else {
-								statusEl.setText(result.message);
-							}
-						} finally {
-							this.validating = false;
-						}
+					.onChange((value) => {
+						this.latestKey = value.trim();
+						if (this.latestKey.length >= MIN_KEY_LENGTH) this.scheduleValidation();
 					});
 			});
 
@@ -83,7 +77,37 @@ export class PremiumModal extends Modal {
 			);
 	}
 
+	private async validateLatestKey(): Promise<void> {
+		const key = this.latestKey;
+		if (this.closed || this.validating || key.length < MIN_KEY_LENGTH) return;
+		this.validating = true;
+		this.statusEl?.setText('Checking license key...');
+		try {
+			const result = await validateLicense(key);
+			if (this.closed) return;
+			if (result.outcome === 'valid') {
+				this.plugin.settings.licenseKey = key;
+				this.plugin.settings.licenseStatus = result.status;
+				this.plugin.settings.isPro = true;
+				await this.plugin.saveSettings();
+				this.plugin.updateToolbar?.();
+				new Notice('License activated. Premium features are now unlocked.');
+				this.close();
+			} else {
+				this.statusEl?.setText(result.message);
+			}
+		} finally {
+			this.validating = false;
+			// The key may have changed while the request was in flight: check the newest value too
+			if (!this.closed && this.latestKey !== key && this.latestKey.length >= MIN_KEY_LENGTH) {
+				this.scheduleValidation();
+			}
+		}
+	}
+
 	onClose(): void {
+		this.closed = true;
+		this.scheduleValidation.cancel();
 		this.contentEl.empty();
 	}
 }

@@ -1,5 +1,6 @@
 import { Editor, Notice } from 'obsidian';
 import type { ArcadiaPluginInterface } from '../types';
+import { CITATION_STYLES } from '../types';
 
 // ============================================================================
 // TEXT FORMATTING
@@ -123,12 +124,13 @@ export function removeHeading(editor: Editor): void {
 export function toggleBulletList(editor: Editor): void {
 	const cursor = editor.getCursor();
 	const line = editor.getLine(cursor.line);
-	if (line.match(/^(\s*)- /)) {
+	// Check checklist items before plain bullets: "- [ ] " also matches "- "
+	if (line.match(/^(\s*)- \[[ xX]\] /)) {
+		editor.setLine(cursor.line, line.replace(/^(\s*)- \[[ xX]\] /, '$1- '));
+	} else if (line.match(/^(\s*)- /)) {
 		editor.setLine(cursor.line, line.replace(/^(\s*)- /, '$1'));
 	} else if (line.match(/^(\s*)\d+\. /)) {
 		editor.setLine(cursor.line, line.replace(/^(\s*)\d+\. /, '$1- '));
-	} else if (line.match(/^(\s*)- \[[ x]\] /)) {
-		editor.setLine(cursor.line, line.replace(/^(\s*)- \[[ x]\] /, '$1- '));
 	} else {
 		const indent = line.match(/^(\s*)/)?.[0] || '';
 		editor.setLine(cursor.line, indent + '- ' + line.trimStart());
@@ -275,7 +277,7 @@ export function insertHorizontalRule(editor: Editor): void {
 export function insertCallout(editor: Editor): void {
 	const cursor = editor.getCursor();
 	editor.replaceRange('> [!note] Title\n> Content goes here...\n', cursor);
-	editor.setCursor({ line: cursor.line, ch: 10 });
+	editor.setCursor({ line: cursor.line, ch: cursor.ch + 10 });
 }
 
 export function insertFootnote(editor: Editor): void {
@@ -385,7 +387,7 @@ export function insertScriptureBlock(plugin: ArcadiaPluginInterface, editor: Edi
 		`> [!scripture] Scripture Reference\n> **Book Chapter:Verse (${t})**\n>\n> Enter scripture text here...\n`,
 		cursor
 	);
-	editor.setCursor({ line: cursor.line + 1, ch: 3 });
+	editor.setCursor({ line: cursor.line + 1, ch: 4 });
 }
 
 export function insertCrossReference(editor: Editor): void {
@@ -425,7 +427,7 @@ export function insertLanguageNote(editor: Editor): void {
 		`> [!info] Original Language\n> **Word:** \n> **Transliteration:** \n> **Strong's:** \n> **Meaning:** \n`,
 		cursor
 	);
-	editor.setCursor({ line: cursor.line + 1, ch: 11 });
+	editor.setCursor({ line: cursor.line + 1, ch: 12 });
 }
 
 // ============================================================================
@@ -433,7 +435,7 @@ export function insertLanguageNote(editor: Editor): void {
 // ============================================================================
 
 export function insertCitationFootnote(editor: Editor, styleKey: string): void {
-	const style = CITATION_STYLES_LOCAL[styleKey];
+	const style = CITATION_STYLES[styleKey];
 	if (!style) return;
 
 	const text = editor.getValue();
@@ -460,7 +462,7 @@ export function insertCitationFootnote(editor: Editor, styleKey: string): void {
 }
 
 export function insertInlineCitation(editor: Editor, styleKey: string): void {
-	const style = CITATION_STYLES_LOCAL[styleKey];
+	const style = CITATION_STYLES[styleKey];
 	if (!style) return;
 
 	const cursor = editor.getCursor();
@@ -512,7 +514,3 @@ export function generateBibliography(editor: Editor): void {
 		new Notice(`Bibliography generated with ${sorted.length} entries`);
 	}
 }
-
-// Local reference to avoid circular import
-import { CITATION_STYLES } from '../types';
-const CITATION_STYLES_LOCAL = CITATION_STYLES;
