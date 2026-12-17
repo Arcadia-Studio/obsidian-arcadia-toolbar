@@ -2,7 +2,7 @@ import type { ArcadiaPluginInterface, EditorContext } from '../types';
 import { createButton } from '../components/button';
 import { addGroup } from '../components/group';
 import { createDropdownTrigger, positionDropdown, closeDropdowns } from '../components/dropdown';
-import { setIcon } from 'obsidian';
+import { Notice, setIcon } from 'obsidian';
 
 // Canvas template definitions
 const CANVAS_TEMPLATES: { name: string; icon: string; desc: string; content: string }[] = [
@@ -179,7 +179,6 @@ function openCanvasTemplatesDropdown(plugin: ArcadiaPluginInterface, anchor: HTM
 					const file = await plugin.app.vault.create(fileName, tmpl.content);
 					await plugin.app.workspace.getLeaf(false).openFile(file);
 				} catch (err) {
-					const { Notice } = await import('obsidian');
 					new Notice('Could not create canvas: ' + (err as Error).message);
 				}
 			})();

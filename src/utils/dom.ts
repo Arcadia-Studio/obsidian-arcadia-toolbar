@@ -1,4 +1,4 @@
-import { MarkdownView, Notice } from 'obsidian';
+import { MarkdownView, Notice, normalizePath } from 'obsidian';
 import type { ArcadiaPluginInterface, EditorContext } from '../types';
 
 /**
@@ -18,8 +18,9 @@ export function isPluginEnabled(plugin: ArcadiaPluginInterface, pluginId: string
 
 /** Execute an Obsidian command by ID. Uses private API: app.commands.executeCommandById */
 export function executeCommand(plugin: ArcadiaPluginInterface, commandId: string): void {
-	const ran = (plugin.app as unknown as { commands: { executeCommandById(id: string): boolean } }).commands.executeCommandById(commandId);
-	if (ran === false) {
+	const commands = (plugin.app as unknown as { commands?: { executeCommandById?(id: string): boolean } }).commands;
+	const ran = commands?.executeCommandById?.(commandId) ?? false;
+	if (!ran) {
 		new Notice('That action is not available right now. The command may require a different view or a plugin that is not enabled.');
 	}
 }
@@ -43,14 +44,14 @@ export function getActiveMarkdownView(plugin: ArcadiaPluginInterface): MarkdownV
 	return plugin.app.workspace.getActiveViewOfType(MarkdownView);
 }
 
-/** Check if reading view is active. Uses private API: view.getMode() */
+/** Check if reading view is active */
 export function isReadingView(view: MarkdownView): boolean {
-	return (view as unknown as { getMode?: () => string }).getMode?.() === 'preview';
+	return view.getMode() === 'preview';
 }
 
-/** Get recent files. Uses private API: workspace.getLastOpenFiles */
+/** Get recently opened file paths, most recent first */
 export function getRecentFiles(plugin: ArcadiaPluginInterface): string[] {
-	return (plugin.app as unknown as { workspace: { getLastOpenFiles?: () => string[] } }).workspace.getLastOpenFiles?.() || [];
+	return plugin.app.workspace.getLastOpenFiles();
 }
 
 /** Get unresolved links. Uses private API: metadataCache.unresolvedLinks */
@@ -78,6 +79,9 @@ export function showWordCountGoal(_plugin: ArcadiaPluginInterface, editor: { get
 	);
 }
 
+/** The utterance started by this plugin, so unload only stops our own speech */
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+
 export function readAloud(plugin: ArcadiaPluginInterface): void {
 	const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
 	if (!view) { new Notice('No active note'); return; }
@@ -88,6 +92,10 @@ export function readAloud(plugin: ArcadiaPluginInterface): void {
 	const utterance = new SpeechSynthesisUtterance(text);
 	utterance.rate = 1.0;
 	utterance.pitch = 1.0;
+	utterance.onend = utterance.onerror = () => {
+		if (activeUtterance === utterance) activeUtterance = null;
+	};
+	activeUtterance = utterance;
 	window.speechSynthesis.speak(utterance);
 	new Notice('Reading aloud...');
 }
@@ -95,8 +103,17 @@ export function readAloud(plugin: ArcadiaPluginInterface): void {
 export function stopSpeaking(): void {
 	if (window.speechSynthesis) {
 		window.speechSynthesis.cancel();
+		activeUtterance = null;
 		new Notice('Stopped speaking');
 	}
+}
+
+/** Stop speech this plugin started (used on unload) */
+export function cancelOwnSpeech(): void {
+	if (activeUtterance && window.speechSynthesis) {
+		window.speechSynthesis.cancel();
+	}
+	activeUtterance = null;
 }
 
 export function showDocStats(plugin: ArcadiaPluginInterface): void {
@@ -152,7 +169,7 @@ export async function createUnresolvedPages(plugin: ArcadiaPluginInterface): Pro
 	let created = 0;
 	let failed = 0;
 	for (const name of unresolvedSet) {
-		const filePath = `${folderPath}/${name}.md`;
+		const filePath = normalizePath(`${folderPath}/${name}.md`);
 		const exists = plugin.app.vault.getAbstractFileByPath(filePath);
 		if (!exists) {
 			try {

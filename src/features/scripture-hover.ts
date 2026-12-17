@@ -1,3 +1,4 @@
+import { sanitizeHTMLToDom } from 'obsidian';
 import type { ArcadiaPluginInterface } from '../types';
 import { SCRIPTURE_REF_REGEX, BOOK_LOOKUP } from '../types';
 import { parseScriptureRef, fetchBibleText, fetchCommentary, fetchDictionary } from './bible-api';
@@ -10,10 +11,18 @@ export function showScripturePopup(plugin: ArcadiaPluginInterface, anchorEl: HTM
 
 	if (plugin.hoverTimeout) window.clearTimeout(plugin.hoverTimeout);
 
+	// Already showing this reference (e.g. pointer moved back from the popup): keep it
+	const existing = plugin.scripturePopupEl;
+	if (existing && existing.isConnected && existing.dataset.ref === refText) {
+		plugin.hoverTimeout = null;
+		return;
+	}
+
 	plugin.hoverTimeout = window.setTimeout(() => { void (async () => {
 		plugin.hideScripturePopup();
 
 		const popup = createDiv({ cls: 'arcadia-scripture-popup' });
+		popup.dataset.ref = refText;
 
 		// Header
 		const header = popup.createDiv({ cls: 'arcadia-popup-header' });
@@ -81,19 +90,14 @@ export function showScripturePopup(plugin: ArcadiaPluginInterface, anchorEl: HTM
 					break;
 			}
 			if (plugin.scripturePopupEl === popup) {
-				// Parse trusted HTML from our own formatters using DOMParser for safety
-				content.textContent = '';
-				const parser = new DOMParser();
-				const parsed = parser.parseFromString(result, 'text/html');
-				const resultDiv = content.createDiv();
-				while (parsed.body.firstChild) {
-					resultDiv.appendChild(parsed.body.firstChild);
-				}
+				// Commentary text comes from a third-party page, so always sanitize before inserting
+				content.empty();
+				content.createDiv().appendChild(sanitizeHTMLToDom(result));
 			}
 		} catch (err: unknown) {
 			if (plugin.scripturePopupEl === popup) {
-				content.textContent = '';
-				content.createEl('em', { text: `Error: ${(err as Error).message}` });
+				content.empty();
+				content.createEl('em', { text: `Error: ${err instanceof Error ? err.message : String(err)}` });
 			}
 		}
 	})(); }, 400);
@@ -154,7 +158,7 @@ export function setupScriptureHover(plugin: ArcadiaPluginInterface, registerMark
 				frag.appendText(text.substring(lastIdx));
 			}
 
-			node.parentNode!.replaceChild(frag, node);
+			node.parentNode?.replaceChild(frag, node);
 		}
 	});
 

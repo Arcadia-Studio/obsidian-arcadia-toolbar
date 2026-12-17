@@ -4,7 +4,7 @@
 
 Arcadia Toolbar brings a Word-processor-style ribbon to Obsidian: eleven tabs of one-click tools for formatting, tables, citations, slides, navigation, and study work, all sitting above the editor where you expect them. If you came to Obsidian from Word, OneNote, or Google Docs and miss having your tools visible, this plugin closes that gap without changing how your Markdown files are stored.
 
-![Version](https://img.shields.io/badge/version-3.0.7-blue)
+![Version](https://img.shields.io/badge/version-3.0.10-blue)
 ![Obsidian](https://img.shields.io/badge/Obsidian-1.0+-purple)
 ![License](https://img.shields.io/badge/license-MIT-green)
 

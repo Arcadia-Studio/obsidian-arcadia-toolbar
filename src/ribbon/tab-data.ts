@@ -285,9 +285,10 @@ function insertSizedTable(plugin: ArcadiaPluginInterface, ctx: EditorContext | n
 	const header = '| ' + Array.from({ length: cols }, (_, i) => `Header ${i + 1}`).join(' | ') + ' |';
 	const separator = '| ' + Array.from({ length: cols }, () => '--------').join(' | ') + ' |';
 	const dataRow = '| ' + Array.from({ length: cols }, () => '        ').join(' | ') + ' |';
-	const dataRows = Array.from({ length: rows - 1 }, () => dataRow).join('\n');
+	const dataRows = Array.from({ length: rows - 1 }, () => dataRow);
 
-	const table = `\n${header}\n${separator}\n${dataRows}\n`;
+	// A 1-row pick is header only; avoid leaving a stray blank line after the separator
+	const table = '\n' + [header, separator, ...dataRows].join('\n') + '\n';
 	const cursor = activeCtx.editor.getCursor();
 	activeCtx.editor.replaceRange(table, cursor);
 	activeCtx.editor.setCursor({ line: cursor.line + 1, ch: 2 });

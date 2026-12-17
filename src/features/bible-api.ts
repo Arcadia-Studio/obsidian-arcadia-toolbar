@@ -60,7 +60,8 @@ export async function fetchBibleText(plugin: ArcadiaPluginInterface, ref: Parsed
 		: `${ref.apiName} ${ref.chapter}:${ref.verse}`;
 	const cacheKey = `bible:${trans}:${verseRange}`;
 
-	if (plugin.scriptureCache.has(cacheKey)) return plugin.scriptureCache.get(cacheKey)!;
+	const cached = plugin.scriptureCache.get(cacheKey);
+	if (cached !== undefined) return cached;
 
 	try {
 		const url = `https://bible-api.com/${encodeURIComponent(verseRange)}?translation=${trans}`;
@@ -93,7 +94,8 @@ export async function fetchCommentary(plugin: ArcadiaPluginInterface, ref: Parse
 	if (!commentary) return 'Commentary not found';
 
 	const cacheKey = `commentary:${commentaryKey}:${ref.hubPath}:${ref.chapter}:${ref.verse}`;
-	if (plugin.scriptureCache.has(cacheKey)) return plugin.scriptureCache.get(cacheKey)!;
+	const cached = plugin.scriptureCache.get(cacheKey);
+	if (cached !== undefined) return cached;
 
 	try {
 		const chapterCacheKey = `chapter:${commentaryKey}:${ref.hubPath}:${ref.chapter}`;
@@ -169,7 +171,8 @@ export async function fetchDictionary(plugin: ArcadiaPluginInterface, ref: Parse
 	if (!dict) return 'Dictionary not found';
 
 	const cacheKey = `dict:${dictKey}:${ref.hubPath}:${ref.chapter}:${ref.verse}`;
-	if (plugin.scriptureCache.has(cacheKey)) return plugin.scriptureCache.get(cacheKey)!;
+	const cached = plugin.scriptureCache.get(cacheKey);
+	if (cached !== undefined) return cached;
 
 	try {
 		await fetchBibleText(plugin, ref);

@@ -1,4 +1,4 @@
-import { requestUrl, Editor, Notice, TFile } from 'obsidian';
+import { requestUrl, Editor, Notice, TFile, normalizePath } from 'obsidian';
 import type { ArcadiaPluginInterface } from '../types';
 import { AI_PROVIDERS, CITATION_STYLES } from '../types';
 
@@ -61,10 +61,14 @@ export async function callAI(plugin: ArcadiaPluginInterface, prompt: string): Pr
 	}
 
 	if (provider.format === 'google') {
+		// Send the key in a header rather than the URL so it does not end up in logs
 		const resp = await requestUrl({
-			url: `${provider.endpoint}/${model}:generateContent?key=${plugin.settings.aiApiKey}`,
+			url: `${provider.endpoint}/${encodeURIComponent(model)}:generateContent`,
 			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
+			headers: {
+				'x-goog-api-key': plugin.settings.aiApiKey,
+				'Content-Type': 'application/json',
+			},
 			body: JSON.stringify({
 				contents: [{ parts: [{ text: prompt }] }],
 			}),
@@ -79,6 +83,17 @@ export async function callAI(plugin: ArcadiaPluginInterface, prompt: string): Pr
 // ============================================================================
 // AI-POWERED COMMANDS
 // ============================================================================
+
+/** True if the table lines captured before an AI call are still in place. */
+function tableUnchanged(editor: Editor, start: number, rawLines: string[]): boolean {
+	if (start + rawLines.length - 1 > editor.lastLine()) return false;
+	return rawLines.every((line, i) => editor.getLine(start + i) === line);
+}
+
+/** Replace the first exact occurrence of `search`; `$` in the replacement is kept literally. */
+function replaceLiteral(text: string, search: string, replacement: string): string {
+	return text.replace(search, () => replacement);
+}
 
 export async function aiGenerateTable(plugin: ArcadiaPluginInterface, editor: Editor): Promise<void> {
 	const description = editor.getSelection() || '';
@@ -109,6 +124,10 @@ export async function aiFillTableData(plugin: ArcadiaPluginInterface, editor: Ed
 		new Notice('Generating data...');
 		const result = await callAI(plugin, prompt);
 		if (result) {
+			if (!tableUnchanged(editor, tc.tableStart, tc.rawLines)) {
+				new Notice('The table changed while the AI was working, so nothing was inserted. Try again.');
+				return;
+			}
 			const insertLine = tc.tableEnd;
 			editor.replaceRange('\n' + result.trim(), { line: insertLine, ch: editor.getLine(insertLine).length });
 			new Notice('Data rows added');
@@ -128,6 +147,10 @@ export async function aiAddCalculatedColumn(plugin: ArcadiaPluginInterface, edit
 		new Notice('Adding calculated column...');
 		const result = await callAI(plugin, prompt);
 		if (result) {
+			if (!tableUnchanged(editor, tc.tableStart, tc.rawLines)) {
+				new Notice('The table changed while the AI was working, so nothing was replaced. Try again.');
+				return;
+			}
 			editor.replaceRange(result.trim(), { line: tc.tableStart, ch: 0 }, { line: tc.tableEnd, ch: editor.getLine(tc.tableEnd).length });
 			new Notice('Calculated column added');
 		}
@@ -173,18 +196,20 @@ export async function aiConvertCitationsInDocument(plugin: ArcadiaPluginInterfac
 		const result = await callAI(plugin, prompt);
 		const lines = result.trim().split('\n').filter(l => l.trim().length > 0);
 
-		let newText = text;
+		// Apply to the current text so edits made while the AI was working are kept
+		const currentText = editor.getValue();
+		let newText = currentText;
 		for (let i = 0; i < entries.length && i < lines.length; i++) {
 			const converted = lines[i].replace(/^\d+\.\s*(\[footnote\]\s*)?/, '').trim();
-			newText = newText.replace(entries[i].fullMatch, `[^${entries[i].num}]: ${converted}`);
+			newText = replaceLiteral(newText, entries[i].fullMatch, `[^${entries[i].num}]: ${converted}`);
 		}
 
 		for (let i = 0; i < inlines.length && i + entries.length < lines.length; i++) {
 			const converted = lines[i + entries.length].replace(/^\d+\.\s*(\[inline\]\s*)?/, '').trim();
-			newText = newText.replace(inlines[i].fullMatch, converted.startsWith('(') ? converted : `(${converted})`);
+			newText = replaceLiteral(newText, inlines[i].fullMatch, converted.startsWith('(') ? converted : `(${converted})`);
 		}
 
-		editor.setValue(newText);
+		if (newText !== currentText) editor.setValue(newText);
 		new Notice(`Converted ${entries.length + inlines.length} citation(s) to ${style.name}`);
 	} catch (err: unknown) {
 		new Notice(`AI error: ${(err as Error).message}`);
@@ -222,17 +247,19 @@ ${citationList}`;
 		const result = await callAI(plugin, prompt);
 		const lines = result.trim().split('\n').filter(l => l.trim().length > 0);
 
-		let newText = text;
+		// Apply to the current text so edits made while the AI was working are kept
+		const currentText = editor.getValue();
+		let newText = currentText;
 		let linked = 0;
 		for (let i = 0; i < entries.length && i < lines.length; i++) {
 			const line = lines[i].replace(/^\d+\.\s*/, '').trim();
-			if (line.includes('](https://')) {
-				newText = newText.replace(entries[i].fullMatch, `[^${entries[i].num}]: ${line}`);
+			if (line.includes('](https://') && newText.includes(entries[i].fullMatch)) {
+				newText = replaceLiteral(newText, entries[i].fullMatch, `[^${entries[i].num}]: ${line}`);
 				linked++;
 			}
 		}
 
-		editor.setValue(newText);
+		if (newText !== currentText) editor.setValue(newText);
 		new Notice(`Linked ${linked} of ${entries.length} citation(s) to Google Books`);
 	} catch (err: unknown) {
 		new Notice(`AI error: ${(err as Error).message}`);
@@ -243,6 +270,13 @@ export async function aiNotesToSlides(plugin: ArcadiaPluginInterface, editor: Ed
 	const text = editor.getValue();
 	if (text.trim().length === 0) {
 		new Notice('Document is empty, nothing to convert');
+		return;
+	}
+
+	// Capture the source note now: the user may switch notes while the AI works
+	const activeFile = plugin.app.workspace.getActiveFile();
+	if (!activeFile) {
+		new Notice('No active file');
 		return;
 	}
 
@@ -265,16 +299,10 @@ ${text}`;
 
 		const result = await callAI(plugin, prompt);
 
-		const activeFile = plugin.app.workspace.getActiveFile();
-		if (!activeFile) {
-			new Notice('No active file');
-			return;
-		}
-
 		const baseName = activeFile.basename;
 		const parentPath = activeFile.parent?.path && activeFile.parent.path !== '/' ? activeFile.parent.path : '';
 		const buildPath = (suffix: string) =>
-			parentPath ? `${parentPath}/${baseName} - Slides${suffix}.md` : `${baseName} - Slides${suffix}.md`;
+			normalizePath(parentPath ? `${parentPath}/${baseName} - Slides${suffix}.md` : `${baseName} - Slides${suffix}.md`);
 
 		// Never overwrite an existing note: find a free file name
 		let slidesPath = buildPath('');

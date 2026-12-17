@@ -32,12 +32,22 @@ export class ArcadiaTOCView extends ItemView {
 		);
 	}
 
+	/**
+	 * The note to outline. Clicking inside this sidebar view makes it the active
+	 * leaf, so fall back to the most recent leaf in the main area.
+	 */
+	private getTargetView(): MarkdownView | null {
+		const active = this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (active) return active;
+		const recent = this.app.workspace.getMostRecentLeaf();
+		return recent?.view instanceof MarkdownView ? recent.view : null;
+	}
+
 	renderTOC(): void {
-		const content = this.containerEl.children[1];
-		if (!content) return;
+		const content = this.contentEl;
 		content.empty();
 
-		const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
+		const activeView = this.getTargetView();
 		if (!activeView || !activeView.file) {
 			const empty = content.createDiv({ cls: 'arcadia-toc-empty' });
 			const iconContainer = empty.createDiv({ cls: 'arcadia-toc-empty-icon' });
@@ -89,6 +99,7 @@ export class ArcadiaTOCView extends ItemView {
 
 			item.addEventListener('click', () => {
 				const line = heading.position.start.line;
+				this.app.workspace.setActiveLeaf(activeView.leaf, { focus: true });
 				editor.setCursor(line, 0);
 				editor.scrollIntoView(
 					{ from: { line, ch: 0 }, to: { line, ch: 0 } },

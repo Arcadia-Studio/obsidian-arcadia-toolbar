@@ -67,21 +67,24 @@ export function insertSlideFragment(editor: Editor): void {
 export function insertSlideBackground(editor: Editor): void {
 	const cursor = editor.getCursor();
 	editor.replaceRange('<!-- .slide: data-background="image-url" data-background-opacity="0.5" -->\n', cursor);
+	// Select the "image-url" placeholder (starts at offset 30, 9 characters)
 	editor.setSelection(
-		{ line: cursor.line, ch: 31 },
-		{ line: cursor.line, ch: 40 }
+		{ line: cursor.line, ch: cursor.ch + 30 },
+		{ line: cursor.line, ch: cursor.ch + 39 }
 	);
 }
 
 export function insertSlideThemeFrontmatter(editor: Editor, theme: string): void {
 	const firstLine = editor.getLine(0);
-	if (firstLine === '---') {
+	if (firstLine.trimEnd() === '---') {
 		const text = editor.getValue();
-		const endIdx = text.indexOf('---', 4);
+		// The closing fence must be a "---" line, not any "---" inside a value
+		const closeMatch = /\n---[ \t]*(?:\n|$)/.exec(text.substring(3));
+		const endIdx = closeMatch ? 3 + closeMatch.index + 1 : -1;
 		if (endIdx > 0) {
 			const frontmatter = text.substring(0, endIdx + 3);
-			if (frontmatter.includes('theme:')) {
-				const updated = frontmatter.replace(/theme:\s*.*/, `theme: ${theme}`);
+			if (/^theme:/m.test(frontmatter)) {
+				const updated = frontmatter.replace(/^theme:.*$/m, `theme: ${theme}`);
 				editor.replaceRange(updated, { line: 0, ch: 0 }, editor.offsetToPos(endIdx + 3));
 			} else {
 				editor.replaceRange(`theme: ${theme}\n`, { line: 1, ch: 0 });
